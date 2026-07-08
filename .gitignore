@@ -1,0 +1,39 @@
+node_modules/
+dist/
+db.json
+*.log
+vault.dat
+.DS_Store
+Thumbs.db
+.env
+.env.local
+.idea/
+.vs/
+.electron-builder-cache/
+*.tmp
+
+# ---- Mobile (Capacitor) ----
+mobile-build/                  # web-bundle fed into Capacitor
+mobile/ios/App/Pods/           # iOS CocoaPods
+mobile/ios/App/build/          # iOS build artifacts
+mobile/ios/App/*.xcworkspace/xcuserdata/
+mobile/ios/App.xcodeproj/xcuserdata/
+mobile/android/.gradle/
+mobile/android/app/build/
+mobile/android/build/
+mobile/android/app/release/
+mobile/android/local.properties
+mobile/android/captures/
+mobile/android/.idea/
+mobile/android/*.iml
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+*.cer
+google-services.json
+GoogleService-Info.plist
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots
+fastlane/test_output

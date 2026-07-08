@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="referrer" content="no-referrer" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:*; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+  />
+  <title>ansel</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Boot indicator, shown until the main process has the server URL -->
+  <div id="boot" class="boot">
+    <pre class="boot-ascii" aria-hidden="true">╔══════════════════════════════════════╗
+║   _   ___  ____  ___  _____   _____  ║
+║  /_\ / __||_  _|/ _ \|  _  \ |  _  | ║
+║ /   \\__ \ | | | (_) | |_| | | |_| | ║
+║/_/\_\|___/ |_|  \___/|____/  |_____| ║
+╚══════════════════════════════════════╝</pre>
+    <div class="boot-mark">a.</div>
+    <div class="boot-label">starting …</div>
+  </div>
+
+  <!-- ============================== ONBOARDING ============================== -->
+  <main id="view-onboarding" class="view view-onboarding" hidden>
+    <div class="onboard-wrap">
+      <div class="brand">
+        <div class="brand-mark">a.</div>
+        <h1>ansel</h1>
+        <p class="brand-tag">Anonymous messages. End-to-end. No traces.</p>
+      </div>
+
+      <pre class="onboard-ascii" aria-hidden="true">// e2e · ed25519 · x25519 · xsalsa20-poly1305
+// identity = 12 words · no accounts · no server logs</pre>
+
+      <div class="onboard-tabs">
+        <button type="button" class="tab-btn" data-tab="new" data-active="true">New identity</button>
+        <button type="button" class="tab-btn" data-tab="restore">Restore from seed</button>
+      </div>
+
+      <section class="panel" data-panel="new" data-active="true">
+        <p class="panel-hint">
+          Twelve words will be generated. <strong>Write them down</strong> &mdash;
+          they are the only way back in. We do not store them anywhere. Close
+          the app, and they are gone.
+        </p>
+        <div id="seed-grid" class="seed-grid" aria-label="Seed phrase"></div>
+        <div class="row seed-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="seed-regen">Re-roll</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="seed-copy">Copy</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="seed-download">Download .txt</button>
+        </div>
+        <div class="row">
+          <label class="checkbox">
+            <input type="checkbox" id="seed-confirm" />
+            <span>I have stored the 12 words somewhere safe.</span>
+          </label>
+        </div>
+        <div class="row right">
+          <button type="button" class="btn btn-primary" id="seed-go" disabled>Activate identity</button>
+        </div>
+      </section>
+
+      <section class="panel" data-panel="restore">
+        <p class="panel-hint">
+          Enter your 12 words. Spaces or commas separate the words.
+        </p>
+        <div id="seed-input" class="seed-grid" aria-label="Seed phrase input"></div>
+        <div class="row">
+          <label class="field">
+            <span>Or paste all 12 at once</span>
+            <textarea id="seed-paste" rows="2" placeholder="paste 12 words here..."></textarea>
+          </label>
+        </div>
+        <div class="row right">
+          <button type="button" class="btn btn-primary" id="restore-go">Restore</button>
+        </div>
+        <p id="restore-error" class="error" hidden></p>
+      </section>
+    </div>
+  </main>
+
+  <!-- ================================ CHAT ================================== -->
+  <main id="view-chat" class="view view-chat" hidden>
+    <header class="topbar">
+      <div class="brand-mini">a</div>
+      <div class="status">
+        <span class="dot" id="conn-dot" data-state="offline"></span>
+        <span id="conn-label">offline</span>
+      </div>
+      <div class="me" id="me-pill" title="Show identity">
+        <span class="me-label">me</span>
+        <code id="me-addr"></code>
+        <span class="me-actions">
+          <button type="button" class="icon-btn" id="btn-show-id" title="Show public key" aria-label="Show public key">⌘</button>
+          <button type="button" class="icon-btn" id="btn-show-seed" title="Show seed phrase" aria-label="Show seed phrase">⚷</button>
+        </span>
+      </div>
+    </header>
+
+    <div class="status-bar" id="status-bar" hidden>
+      <span class="prompt">&gt;</span>
+      <span id="status-bar-text">connecting …</span>
+      <span class="spacer"></span>
+      <span class="endpoint" id="status-bar-endpoint"></span>
+    </div>
+
+    <div class="layout">
+      <aside class="sidebar">
+        <div class="side-section">
+          <h2>Direct messages</h2>
+          <ul id="contact-list" class="list"></ul>
+          <form id="add-contact-form" class="add-form">
+            <input type="text" id="add-name" placeholder="Name" maxlength="32" required />
+            <input type="text" id="add-pubkey" placeholder="ansel address" required />
+            <button type="submit" class="btn btn-primary btn-sm" title="Add contact">+</button>
+          </form>
+        </div>
+        <div class="side-section">
+          <h2>Groups</h2>
+          <ul id="group-list" class="list"></ul>
+          <button type="button" class="btn btn-ghost btn-sm block" id="btn-new-group">+ New / join group</button>
+        </div>
+        <div class="side-section side-foot">
+          <button type="button" class="btn btn-danger btn-sm block" id="btn-logout">End session</button>
+        </div>
+      </aside>
+
+      <section class="conversation" id="conversation">
+        <div class="conv-empty" id="conv-empty">
+          <div class="conv-empty-inner">
+            <div class="big-mark">a.</div>
+            <h2>Pick a contact or a group</h2>
+            <p>Messages are end-to-end encrypted. The relay sees ciphertext only.</p>
+          </div>
+        </div>
+
+        <header class="conv-header" id="conv-header" hidden>
+          <div class="conv-title" id="conv-title">—</div>
+          <div class="conv-sub" id="conv-sub"></div>
+        </header>
+
+        <div class="messages" id="messages" hidden></div>
+
+        <footer class="composer" id="composer" hidden>
+          <label class="ttl-toggle" title="Self-destructing message">
+            <input type="checkbox" id="ttl-toggle" />
+            <span id="ttl-label">off</span>
+            <select id="ttl-select" disabled>
+              <option value="10">10s</option>
+              <option value="60">1m</option>
+              <option value="300">5m</option>
+              <option value="3600">1h</option>
+              <option value="86400">1d</option>
+            </select>
+          </label>
+          <textarea id="composer-input" rows="1" placeholder="Message..." maxlength="4000"></textarea>
+          <button type="button" class="btn btn-primary" id="composer-send">Send</button>
+        </footer>
+      </section>
+    </div>
+  </main>
+
+  <!-- ============================== MODALS ================================== -->
+  <div class="modal" id="modal-group" hidden>
+    <div class="modal-card">
+      <h3>
+        <span>Group</span>
+        <button type="button" class="modal-close" data-close="modal-group" aria-label="Close">×</button>
+      </h3>
+      <div class="tabs-row">
+        <button type="button" class="tab-btn" data-gtab="create" data-active="true">Create</button>
+        <button type="button" class="tab-btn" data-gtab="join">Join</button>
+      </div>
+      <div class="gpanel" data-gpanel="create" data-active="true">
+        <label class="field">
+          <span>Name</span>
+          <input type="text" id="g-name" maxlength="32" placeholder="e.g. team" />
+        </label>
+        <p class="panel-hint">
+          An invite link is generated. Share it with the people you want in
+          &mdash; nobody else can join.
+        </p>
+        <div class="row right">
+          <button type="button" class="btn btn-primary" id="g-create">Create &amp; show link</button>
+        </div>
+        <pre id="g-invite" class="invite" hidden></pre>
+        <div class="row right" id="g-invite-copy-row" hidden>
+          <button type="button" class="btn btn-ghost btn-sm" id="g-copy">Copy</button>
+        </div>
+      </div>
+      <div class="gpanel" data-gpanel="join">
+        <label class="field">
+          <span>Invite link</span>
+          <textarea id="g-invite-input" rows="3" placeholder="ansel:group:..."></textarea>
+        </label>
+        <div class="row right">
+          <button type="button" class="btn btn-primary" id="g-join">Join</button>
+        </div>
+        <p id="g-join-error" class="error" hidden></p>
+      </div>
+      <div class="row right">
+        <button type="button" class="btn btn-ghost btn-sm" data-close="modal-group">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="modal-seed" hidden>
+    <div class="modal-card">
+      <h3>
+        <span>Your seed phrase</span>
+        <button type="button" class="modal-close" data-close="modal-seed" aria-label="Close">×</button>
+      </h3>
+      <p class="panel-hint">
+        These 12 words are the only way back in. Share them with nobody.
+        Re-enter them on a new device or after the auto-lock timeout.
+      </p>
+      <div id="modal-seed-grid" class="seed-grid"></div>
+      <div class="row right seed-actions">
+        <button type="button" class="btn btn-ghost btn-sm" id="seed-copy-modal">Copy</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="seed-download-modal">Download .txt</button>
+        <button type="button" class="btn btn-primary" id="seed-close">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="modal-id" hidden>
+    <div class="modal-card">
+      <h3>
+        <span>Identity</span>
+        <button type="button" class="modal-close" data-close="modal-id" aria-label="Close">×</button>
+      </h3>
+      <p class="panel-hint">
+        Your public key. Share it with contacts so they can write to you.
+        Reading requires the matching private key, which only you have.
+      </p>
+      <div class="id-box" id="id-box"><span class="row-label">&gt; status </span><span class="status-led" id="id-status-led" data-state="offline"></span><span class="row-value addr" id="id-status">OFFLINE</span>
+<span class="row-label">&gt; addr   </span><span class="row-value addr" id="id-addr"></span>
+<span class="row-label">&gt; pub    </span><span class="row-value pub" id="id-pub"></span>
+<span class="row-label">&gt; fp     </span><span class="row-value fp" id="id-fp"></span></div>
+      <div class="id-actions">
+        <button type="button" class="btn btn-ghost btn-sm" data-copy-target="#id-addr" data-copy-name="Address">Copy ADDR</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-copy-target="#id-pub" data-copy-name="Public key">Copy PUB</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-copy-target="#id-fp" data-copy-name="Fingerprint">Copy FP</button>
+        <button type="button" class="btn btn-primary btn-sm" data-close="modal-id">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm-before-download modal (modal in modal) -->
+  <div class="modal" id="modal-seed-download" hidden>
+    <div class="modal-card">
+      <h3>
+        <span>Save recovery file?</span>
+      </h3>
+      <p class="panel-hint">
+        This file contains your keys.
+        <strong>Anyone who reads it can impersonate you</strong> and read your
+        messages on any device. Store it offline. Do <strong>not</strong> save
+        to a cloud-synced folder (OneDrive, Dropbox, iCloud, Google Drive).
+      </p>
+      <label class="checkbox">
+        <input type="checkbox" id="seed-download-ack" />
+        <span>I understand the file controls my account.</span>
+      </label>
+      <div class="row right">
+        <button type="button" class="btn btn-ghost btn-sm" data-close="modal-seed-download">Cancel</button>
+        <button type="button" class="btn btn-primary" id="seed-download-confirm" disabled>Download</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="vendor/nacl.min.js"></script>
+  <script src="vendor/nacl-util.min.js"></script>
+  <script src="wordlist.js"></script>
+  <script src="crypto.js"></script>
+  <script src="transport.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
