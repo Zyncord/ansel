@@ -1,0 +1,125 @@
+# Builds the iOS app (ipa) on a macOS GitHub-Action runner.
+# Outputs an UNSIGNED .ipa suitable for AltStore / Sideloadly sideloading.
+# For signed distribution (App Store / TestFlight), see Phase 4 of MOBILE-PLAN.md.
+#
+# Trigger manually via "Run workflow" — we control when builds happen.
+
+name: build-ios
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: 'Configuration'
+        required: true
+        type: choice
+        default: debug
+        options:
+          - debug
+          - release
+
+jobs:
+  build:
+    name: Build iOS app (unsigned, for AltStore)
+    runs-on: macos-14
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java 17 (Capacitor pulls some Android tooling)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Ruby (for CocoaPods)
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.2'
+          bundler-cache: true
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Sync Capacitor (copies web assets into iOS project)
+        run: npx cap sync ios
+
+      - name: Install CocoaPods dependencies
+        working-directory: ios/App
+        run: |
+          pod install --repo-update
+
+      - name: Build unsigned .app via xcodebuild
+        working-directory: ios/App
+        run: |
+          set -o pipefail
+          # Build for arm64 (iPhone) without code signing
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration ${{ github.event.inputs.build_mode }} \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_ENTITLEMENTS="" \
+            ONLY_ACTIVE_ARCH=NO \
+            ARCHS="arm64" \
+            build
+
+          echo "---"
+          ls -la build/Build/Products/${{ github.event.inputs.build_mode }}-iphoneos/
+
+      - name: Package .app into unsigned .ipa
+        working-directory: ios/App
+        run: |
+          set -o pipefail
+          APP_PATH="build/Build/Products/${{ github.event.inputs.build_mode }}-iphoneos/App.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "App.app not found at $APP_PATH"
+            ls -la build/Build/Products/
+            exit 1
+          fi
+
+          # Minimal Payload layout for AltStore/Sideloadly
+          mkdir -p payload/Payload
+          cp -R "$APP_PATH" payload/Payload/
+
+          # iTunesMetadata.plist (optional, but AltStore likes it)
+          cat > payload/iTunesMetadata.plist << 'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>softwareVersionBundleId</key><string>im.ansel.app</string>
+            <key>bundleDisplayName</key><string>ansel</string>
+            <key>bundleShortVersionString</key><string>0.3.0</string>
+            <key>bundleVersion</key><string>1</string>
+            <key>kind</key><string>software</string>
+            <key>itemName</key><string>ansel</string>
+            <key>artistName</key><string>ansel contributors</string>
+          </dict>
+          </plist>
+          EOF
+
+          cd payload
+          zip -r "../ansel-${{ github.event.inputs.build_mode }}-unsigned.ipa" Payload iTunesMetadata.plist
+          cd ..
+          ls -la *.ipa
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ansel-ios-${{ github.event.inputs.build_mode }}-unsigned
+          path: ios/App/ansel-*-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
